@@ -1,0 +1,58 @@
+spring:
+  application:
+    name: meepay
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/meepay}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASS:}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  jpa:
+    show-sql: false
+    hibernate:
+      ddl-auto: update
+
+vault:
+  master-key: ${VAULT_MASTER_KEY:}
+
+payment:
+  simulator:
+    poll-interval-ms: 5000
+    chaos-mode: NORMAL
+    methods:
+      CARD:
+        min-delay-seconds: 2
+        max-delay-seconds: 6
+        success-rate: 90
+      UPI:
+        min-delay-seconds: 1
+        max-delay-seconds: 3
+        success-rate: 95
+      NET_BANKING:
+        min-delay-seconds: 4
+        max-delay-seconds: 10
+        success-rate: 80
+      WALLET:
+        min-delay-seconds: 1
+        max-delay-seconds: 3
+        success-rate: 92
+
+jwt:
+  secret-key: ${JWT_SECRET_KEY:}
+
+app:
+  rate-limit:
+    method: ${RATE_LIMIT_METHOD:sliding-lua}
+    use-case:
+      api-key:
+        request-per-minute: 60
+    fail-open: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics

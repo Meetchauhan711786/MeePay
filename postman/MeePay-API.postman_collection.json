@@ -1,0 +1,241 @@
+{
+  "info": {
+    "name": "MeePay Payment Gateway API",
+    "description": "Merchant Auth, API Keys (create/rotate/revoke), Card Vault Tokenization, Orders & Multi-Rail Payments (Card, UPI, Net Banking, Wallet)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "jwtToken", "value": "" },
+    { "key": "apiKeyId", "value": "" },
+    { "key": "apiKeySecret", "value": "" },
+    { "key": "apiKeyEntityId", "value": "" },
+    { "key": "cardToken", "value": "" },
+    { "key": "orderId", "value": "" },
+    { "key": "paymentId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Merchant Auth (JWT Plane)",
+      "item": [
+        {
+          "name": "Signup Merchant",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/v1/auth/signup",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sample Merchant\",\n  \"email\": \"merchant@example.com\",\n  \"password\": \"StrongPass#2026\",\n  \"businessName\": \"Example Commerce Pvt Ltd\",\n  \"businessType\": \"PRIVATE_LIMITED\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login Merchant",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Login returns 200 and JWT', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.accessToken).to.be.a('string');",
+                  "  pm.collectionVariables.set('jwtToken', json.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/v1/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"merchant@example.com\",\n  \"password\": \"StrongPass#2026\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. API Key Management (JWT Plane)",
+      "item": [
+        {
+          "name": "Generate API Key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Created API key', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('apiKeyEntityId', json.id);",
+                  "  pm.collectionVariables.set('apiKeyId', json.keyId);",
+                  "  pm.collectionVariables.set('apiKeySecret', json.keySecret);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwtToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/v1/merchants/api-keys",
+            "body": { "mode": "raw", "raw": "{\n  \"environment\": \"TEST\"\n}" }
+          }
+        },
+        {
+          "name": "List API Keys",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{baseUrl}}/v1/merchants/api-keys"
+          }
+        },
+        {
+          "name": "Rotate API Key (24h Grace Period)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{baseUrl}}/v1/merchants/api-keys/{{apiKeyEntityId}}/rotate"
+          }
+        },
+        {
+          "name": "Revoke API Key",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{baseUrl}}/v1/merchants/api-keys/{{apiKeyEntityId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Vault, Orders & Payments (Basic API Key Plane)",
+      "item": [
+        {
+          "name": "Tokenize Card",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Card tokenized', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.collectionVariables.set('cardToken', pm.response.json().token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                { "key": "username", "value": "{{apiKeyId}}" },
+                { "key": "password", "value": "{{apiKeySecret}}" }
+              ]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/v1/vault/tokenize",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pan\": \"4111111111111111\",\n  \"cvv\": \"123\",\n  \"expiryMonth\": 12,\n  \"expiryYear\": 2028,\n  \"cardHolderName\": \"Sample User\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Create Order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Order created', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.collectionVariables.set('orderId', pm.response.json().id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                { "key": "username", "value": "{{apiKeyId}}" },
+                { "key": "password", "value": "{{apiKeySecret}}" }
+              ]
+            },
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Idempotency-Key", "value": "order-rcpt-001" }
+            ],
+            "url": "{{baseUrl}}/v1/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": { \"amountUnits\": 50000, \"currency\": \"INR\" },\n  \"receipt\": \"rcpt_001\",\n  \"notes\": { \"purpose\": \"Order checkout\" }\n}"
+            }
+          }
+        },
+        {
+          "name": "Initiate Payment (Card / UPI / NetBanking / Wallet)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Payment initiated', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.collectionVariables.set('paymentId', pm.response.json().id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                { "key": "username", "value": "{{apiKeyId}}" },
+                { "key": "password", "value": "{{apiKeySecret}}" }
+              ]
+            },
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Idempotency-Key", "value": "pay-001" }
+            ],
+            "url": "{{baseUrl}}/v1/payments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{orderId}}\",\n  \"method\": \"CARD\",\n  \"methodDetails\": { \"token\": \"{{cardToken}}\" }\n}"
+            }
+          }
+        },
+        {
+          "name": "Capture Payment",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                { "key": "username", "value": "{{apiKeyId}}" },
+                { "key": "password", "value": "{{apiKeySecret}}" }
+              ]
+            },
+            "url": "{{baseUrl}}/v1/payments/{{paymentId}}/capture"
+          }
+        }
+      ]
+    }
+  ]
+}
