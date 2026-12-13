@@ -6,45 +6,13 @@ A fault-tolerant payment gateway backend built with **Java 25, Spring Boot 4, Sp
 
 ## System Architecture
 
-```text
-Merchant UI (Bearer JWT)
-   │
-   ▼  [JWT Filter Chain · @Order(1)]
-Spring Boot 4 REST API  ◀── [API Key + Lua Rate Limit + Idempotency · @Order(2)]
-   │                          ▲
-   │                          │  Basic Auth + X-Idempotency-Key
-   │                   Merchant Backend
-   ├──▶ Redis (API Key Cache, Lua Rate Limit, Idempotency Lock)
-   ├──▶ PostgreSQL (Orders, Payments, Vault, Transition Logs)
-   └──▶ PaymentGatewayRouter (Strategy Map)
-          ├── CARD        ──▶ AES-GCM Card Vault ──┐
-          ├── UPI         ─────────────────────────┼─▶ PaymentProcessorRouter
-          ├── NET_BANKING ─────────────────────────┤       ▲
-          └── WALLET      ─────────────────────────┘       │
-                                                           │
-                                            BankCallBackSimulator (@Scheduled)
-```
+![MeePay System Architecture](./docs/system-architecture.png)
 
 ---
 
 ## Payment State Machine
 
-Every transition is validated by `PaymentStateMachine` and logged to `payment_transition_log`:
-
-| From State | Event | Next State |
-|---|---|---|
-| `CREATED` | `AUTHORIZE_ATTEMPT` | `AUTHORIZING` |
-| `CREATED` | `CANCEL` | `CANCELLED` |
-| `AUTHORIZING` | `AUTHORIZE_SUCCESS` | `AUTHORIZED` |
-| `AUTHORIZING` | `AUTHORIZE_FAIL` | `FAILED` |
-| `AUTHORIZING` | `CANCEL` | `CANCELLED` |
-| `AUTHORIZED` | `CAPTURE_REQUEST` | `CAPTURING` |
-| `AUTHORIZED` | `CAPTURE_TIMEOUT` | `AUTH_EXPIRED` |
-| `CAPTURING` | `CAPTURE_SUCCESS` | `CAPTURED` |
-| `CAPTURING` | `CAPTURE_FAIL` | `FAILED` |
-| `CAPTURED` | `REFUND_INIT` | `PARTIALLY_REFUNDED` |
-| `PARTIALLY_REFUNDED` | `REFUND_COMPLETE` | `REFUNDED` |
-| `CAPTURED` | `SETTLE` | `SETTLED` |
+![MeePay Payment State Machine](./docs/payment-state-machine.png)
 
 ---
 
