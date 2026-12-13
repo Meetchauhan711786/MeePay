@@ -6,41 +6,45 @@ A fault-tolerant payment gateway backend built with **Java 25, Spring Boot 4, Sp
 
 ## System Architecture
 
-```mermaid
-flowchart LR
-  M["Merchant Dashboard<br/>(Bearer JWT)"] -->|"JWT Filter Chain (@Order 1)"| API["Spring Boot 4 REST API"]
-  S["Merchant Backend<br/>(Basic API Key + X-Idempotency-Key)"] -->|"API Key + Rate Limit + Idempotency (@Order 2)"| API
-  API -->|"Cache / Lua Rate Limit / Lock"| RED[("Redis")]
-  API -->|"JPA / Pessimistic & Optimistic Locks"| PG[("PostgreSQL")]
-  API -->|"Strategy/Adapter Routing"| ROUTER["PaymentGatewayRouter"]
-  ROUTER --> CARD["CardAdapter -> AES-GCM Vault"]
-  ROUTER --> UPI["UPIAdapter"]
-  ROUTER --> NBK["NetBankingAdapter"]
-  ROUTER --> WAL["WalletAdapter"]
-  CARD & UPI & NBK & WAL --> PROC["PaymentProcessorRouter"]
-  SIM["BankCallBackSimulator<br/>(@Scheduled Chaos Modes)"] -->|"resolveAuthorization()"| API
+```text
+Merchant UI (Bearer JWT)
+   │
+   ▼  [JWT Filter Chain · @Order(1)]
+Spring Boot 4 REST API  ◀── [API Key + Lua Rate Limit + Idempotency · @Order(2)]
+   │                          ▲
+   │                          │  Basic Auth + X-Idempotency-Key
+   │                   Merchant Backend
+   ├──▶ Redis (API Key Cache, Lua Rate Limit, Idempotency Lock)
+   ├──▶ PostgreSQL (Orders, Payments, Vault, Transition Logs)
+   └──▶ PaymentGatewayRouter (Strategy Map)
+          ├── CARD        ──▶ AES-GCM Card Vault ──┐
+          ├── UPI         ─────────────────────────┼─▶ PaymentProcessorRouter
+          ├── NET_BANKING ─────────────────────────┤       ▲
+          └── WALLET      ─────────────────────────┘       │
+                                                           │
+                                            BankCallBackSimulator (@Scheduled)
 ```
 
 ---
 
 ## Payment State Machine
 
-```mermaid
-stateDiagram-v2
-  [*] --> CREATED
-  CREATED --> AUTHORIZING : AUTHORIZE_ATTEMPT
-  CREATED --> CANCELLED : CANCEL
-  AUTHORIZING --> AUTHORIZED : AUTHORIZE_SUCCESS
-  AUTHORIZING --> FAILED : AUTHORIZE_FAIL
-  AUTHORIZING --> CANCELLED : CANCEL
-  AUTHORIZED --> CAPTURING : CAPTURE_REQUEST
-  AUTHORIZED --> AUTH_EXPIRED : CAPTURE_TIMEOUT
-  CAPTURING --> CAPTURED : CAPTURE_SUCCESS
-  CAPTURING --> FAILED : CAPTURE_FAIL
-  CAPTURED --> PARTIALLY_REFUNDED : REFUND_INIT
-  PARTIALLY_REFUNDED --> REFUNDED : REFUND_COMPLETE
-  CAPTURED --> SETTLED : SETTLE
-```
+Every transition is validated by `PaymentStateMachine` and logged to `payment_transition_log`:
+
+| From State | Event | Next State |
+|---|---|---|
+| `CREATED` | `AUTHORIZE_ATTEMPT` | `AUTHORIZING` |
+| `CREATED` | `CANCEL` | `CANCELLED` |
+| `AUTHORIZING` | `AUTHORIZE_SUCCESS` | `AUTHORIZED` |
+| `AUTHORIZING` | `AUTHORIZE_FAIL` | `FAILED` |
+| `AUTHORIZING` | `CANCEL` | `CANCELLED` |
+| `AUTHORIZED` | `CAPTURE_REQUEST` | `CAPTURING` |
+| `AUTHORIZED` | `CAPTURE_TIMEOUT` | `AUTH_EXPIRED` |
+| `CAPTURING` | `CAPTURE_SUCCESS` | `CAPTURED` |
+| `CAPTURING` | `CAPTURE_FAIL` | `FAILED` |
+| `CAPTURED` | `REFUND_INIT` | `PARTIALLY_REFUNDED` |
+| `PARTIALLY_REFUNDED` | `REFUND_COMPLETE` | `REFUNDED` |
+| `CAPTURED` | `SETTLE` | `SETTLED` |
 
 ---
 
@@ -54,9 +58,9 @@ stateDiagram-v2
   * `IdempotencyFilter` using Redis `SETNX` (`30s` in-flight lock returning `409 Conflict`, `24h` replay cache for completed responses).
 * **AES-GCM Envelope Card Vault (`VaultServiceImpl`):**
   * Validates cards with `@LuhnCheck`, generates a unique 32-byte DEK per card, encrypts the PAN with AES-GCM, wraps the DEK using the master key, and zeroes decrypted `byte[]` buffers in `finally`.
-* **Concurrency & State Machine (`PaymentServiceImpl`, `PaymentStateMachine`):**
+* **Concurrency & Chaos Simulation (`PaymentServiceImpl`, `BankCallBackSimulator`):**
   * Acquires `PESSIMISTIC_WRITE` row locks on `OrderRecord` (`@Version` enabled) and rejects concurrent active payments on the same order.
-  * Records every state transition in `payment_transition_log` and includes a `@Scheduled` `BankCallBackSimulator` supporting `NORMAL`, `SLOW`, `TIMEOUT`, `SUCCESS`, and `FAILURE` modes.
+  * Includes a `@Scheduled` `BankCallBackSimulator` supporting `NORMAL`, `SLOW`, `TIMEOUT`, `SUCCESS`, and `FAILURE` modes.
 
 ---
 
